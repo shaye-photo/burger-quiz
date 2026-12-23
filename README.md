@@ -12,7 +12,7 @@ Application web responsive inspirée du format Burger Quiz : Team Ketchup contre
 - Épreuve finale : 5 bonnes réponses pour le Petit Burger de la Mort, 10 pour le Grand.
 - Sauvegarde locale des scores sur l’appareil utilisé.
 
-La version actuelle est un mode local sur un appareil. La connexion simultanée depuis des smartphones, tablettes et PC nécessite la configuration Supabase et les politiques d’accès détaillés ci-dessous.
+L’application utilise la base locale par défaut. Si les variables Supabase sont configurées, elle charge les questions actives depuis `burger_quiz_questions` et utilise la base locale en repli. Les scores restent locaux ; la connexion simultanée depuis des smartphones, tablettes et PC nécessite encore les politiques d’accès et la synchronisation des sessions.
 
 ## Développement local
 
@@ -47,9 +47,10 @@ Pour préparer la base distante :
 
 1. Ouvrir le projet Supabase concerné.
 2. Exécuter `supabase/schema.sql` dans l’éditeur SQL.
-3. Copier `.env.example` vers `.env.local`.
-4. Renseigner `VITE_SUPABASE_ANON_KEY` avec la clé anon du projet.
+3. Insérer au moins une question active dans `burger_quiz_questions`.
+4. Copier `.env.example` vers `.env.local`.
+5. Renseigner `VITE_SUPABASE_ANON_KEY` avec la clé anon du projet.
 
-Ne jamais mettre la clé `service_role` dans le frontend ni la committer. Le schéma active RLS et ne donne en lecture publique que les équipes et les questions. Les écritures, les sessions et les participants demanderont des politiques supplémentaires avant l’activation du multijoueur.
+L’application fait uniquement des lectures Supabase pour les questions. Ne jamais mettre la clé `service_role` dans le frontend ni la committer. Le schéma active RLS et ne donne en lecture publique que les équipes et les questions. Les écritures, les sessions et les participants demanderont des politiques supplémentaires avant l’activation du multijoueur. Pour un multijoueur réel, l’évaluation des réponses devra être faite côté serveur afin de ne pas exposer les bonnes réponses.
 
 Le schéma n’a pas été appliqué à distance depuis cet environnement : seul l’URL du projet était disponible, sans accès d’administration Supabase.

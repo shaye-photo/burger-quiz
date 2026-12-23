@@ -10,6 +10,8 @@ import {
   TEAMS,
   WINNING_SCORE,
 } from './lib/game';
+import { isSupabaseConfigured } from './lib/supabase';
+import { fetchSupabaseQuestions } from './lib/supabaseQuestions';
 import type { Game, Participant, Question, Scores, TeamId } from './types';
 
 function usePersistentState<T>(key: string, initialValue: T) {
@@ -39,6 +41,31 @@ function finalResultLabel(result: ReturnType<typeof evaluateFinal>) {
   if (result === 'rate') return 'Le Burger de la Mort vous résiste…';
   return 'Épreuve terminée';
 }
+
+const SUPABASE_NOTICES = {
+  disabled: {
+    title: 'Mode local',
+    text: 'Les scores sont enregistrés sur cet appareil. Configurez le fichier .env.local pour charger les questions depuis Supabase.',
+  },
+  loading: {
+    title: 'Connexion Supabase',
+    text: 'Chargement des questions depuis Supabase…',
+  },
+  connected: {
+    title: 'Supabase connecté',
+    text: 'Les questions sont chargées depuis Supabase. Les scores restent enregistrés sur cet appareil.',
+  },
+  local: {
+    title: 'Base locale',
+    text: 'Aucune question Supabase disponible. La base locale est utilisée et les scores restent locaux.',
+  },
+  error: {
+    title: 'Supabase indisponible',
+    text: 'La base locale est utilisée. Vérifiez la configuration et les politiques RLS.',
+  },
+} as const;
+
+type SupabaseStatus = keyof typeof SUPABASE_NOTICES;
 
 interface SetupProps {
   onJoin: (name: string, team: TeamId) => void;
@@ -115,8 +142,8 @@ function Setup({ onJoin }: SetupProps) {
       </form>
 
       <p className="setup-note">
-        Version locale sur cet appareil. La participation depuis plusieurs smartphones, tablettes ou PC
-        sera synchronisée via Supabase.
+        Les questions peuvent être chargées depuis Supabase. La participation depuis plusieurs smartphones,
+        tablettes ou PC nécessitera encore des politiques d’accès et une synchronisation des sessions.
       </p>
     </main>
   );
@@ -126,13 +153,15 @@ interface DashboardProps {
   participant: Participant;
   scores: Scores;
   winner: TeamId | null;
+  supabaseStatus: SupabaseStatus;
   onStart: (game: Game) => void;
 }
 
-function Dashboard({ participant, scores, winner, onStart }: DashboardProps) {
+function Dashboard({ participant, scores, winner, supabaseStatus, onStart }: DashboardProps) {
   const qualified = winner
     ? winner === participant.team
     : scores[participant.team] >= WINNING_SCORE;
+  const supabaseNotice = SUPABASE_NOTICES[supabaseStatus];
 
   return (
     <main className="dashboard-page">
@@ -186,11 +215,8 @@ function Dashboard({ participant, scores, winner, onStart }: DashboardProps) {
       )}
 
       <div className="local-notice">
-        <strong>Mode local</strong>
-        <span>
-          Les scores sont enregistrés sur cet appareil. La synchronisation multi-appareils avec
-          Supabase sera activée après configuration sécurisée.
-        </span>
+        <strong>{supabaseNotice.title}</strong>
+        <span>{supabaseNotice.text}</span>
       </div>
 
       <section className="games-section" aria-labelledby="games-title">
@@ -427,10 +453,41 @@ export default function App() {
   const [answers, setAnswers] = useState<boolean[]>([]);
   const [selectedOption, setSelectedOption] = useState<number | null>(null);
   const [finished, setFinished] = useState(false);
+  const [questionBank, setQuestionBank] = useState<Question[]>(QUESTIONS);
+  const [supabaseStatus, setSupabaseStatus] = useState<SupabaseStatus>(
+    isSupabaseConfigured ? 'loading' : 'disabled',
+  );
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function loadQuestions() {
+      if (!isSupabaseConfigured) return;
+
+      try {
+        const remoteQuestions = await fetchSupabaseQuestions();
+        if (cancelled) return;
+
+        if (remoteQuestions.length > 0) {
+          setQuestionBank(remoteQuestions);
+          setSupabaseStatus('connected');
+        } else {
+          setSupabaseStatus('local');
+        }
+      } catch {
+        if (!cancelled) setSupabaseStatus('error');
+      }
+    }
+
+    void loadQuestions();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const gameQuestions = useMemo(
-    () => (activeGame ? QUESTIONS.filter((question) => question.category === activeGame.category) : []),
-    [activeGame],
+    () => (activeGame ? questionBank.filter((question) => question.category === activeGame.category) : []),
+    [activeGame, questionBank],
   );
 
   function joinGame(name: string, team: TeamId) {
@@ -529,7 +586,13 @@ export default function App() {
           onExit={exitGame}
         />
       ) : (
-        <Dashboard participant={participant} scores={scores} winner={winner} onStart={startGame} />
+        <Dashboard
+          participant={participant}
+          scores={scores}
+          winner={winner}
+          supabaseStatus={supabaseStatus}
+          onStart={startGame}
+        />
       )}
 
       <footer className="footer">
